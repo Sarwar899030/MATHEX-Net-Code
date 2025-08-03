@@ -1,0 +1,83 @@
+import pandas as pd
+import networkx as nx
+
+# Define thresholds for risk scoring
+THRESHOLDS = {
+    'WBC': (4, 11),       # x10^9/L
+    'RBC': (4.5, 6.0),    # x10^12/L
+    'HGB': (120, 170),    # g/L
+    'PLT': (150, 450),    # x10^9/L
+    'CRP': (0, 5),        # mg/L
+    'LDH': (140, 280),    # U/L
+    'UPRO': (0, 0.3),     # g/L
+    'URBC': (0, 3),       # /hpf
+    'UWBC': (0, 5),       # /hpf
+    'UpH': (4.5, 8.0),
+    'UGLU': (0, 0.8),     # mmol/L
+    'SG': (1.005, 1.030)
+}
+
+# Define influence edges (CirclePath Graph)
+EDGES = [
+    ('CRP', 'WBC'),
+    ('WBC', 'LDH'),
+    ('UGLU', 'SG'),
+    ('UWBC', 'UPRO'),
+    ('URBC', 'UPRO'),
+    ('HGB', 'RBC'),
+    ('PLT', 'WBC'),
+    ('LDH', 'HGB'),
+    ('UPRO', 'SG')
+]
+
+def binary_risk(value, low, high):
+    return 1 if value < low or value > high else 0
+
+def analyze_sample(sample):
+    # Step 1: Apply rule-based risk scoring
+    scores = {}
+    for test, (low, high) in THRESHOLDS.items():
+        scores[test] = binary_risk(sample[test], low, high)
+
+    # Step 2: Build Graph and Calculate PathScore
+    G = nx.DiGraph()
+    G.add_nodes_from(THRESHOLDS.keys())
+    G.add_edges_from(EDGES)
+
+    path_score = 0
+    for a, b in G.edges():
+        if scores[a] == 1 and scores[b] == 1:
+            path_score += 1
+
+    # Step 3: Calculate Total Risk Score
+    total_risk_score = sum(scores.values())
+
+    # Step 4: Compute CPI
+    abnormal_tests = [test for test in scores if scores[test] == 1]
+    N = len(abnormal_tests)
+    L = sum(1 for a, b in G.edges() if scores[a] == 1 and scores[b] == 1)
+    confirmed = 0
+    for a, b in G.edges():
+        if scores[a] == 1 and scores[b] == 1:
+            confirmed += 1
+            break  # simple confirmation check
+    CPI = ((L + confirmed) / (N + 1)) * 100 if N > 0 else 0
+
+    return {
+        'TotalRiskScore': total_risk_score,
+        'PathScore': path_score,
+        'CPI': CPI,
+        'Scores': scores
+    }
+
+def mathex_net_analysis(dataframe):
+    results = []
+    for _, row in dataframe.iterrows():
+        result = analyze_sample(row)
+        results.append(result)
+    return pd.DataFrame(results)
+
+# Example:
+# df = pd.read_csv("your_data.csv")
+# results = mathex_net_analysis(df)
+# print(results.head())
